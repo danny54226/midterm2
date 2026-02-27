@@ -1,0 +1,178 @@
+---
+title: "Midterm 2"
+output:
+  pdf_document: default
+  html_document: default
+editor_options:
+  chunk_output_type: console
+---
+
+### Data 
+
+For this midterm you need to use two datasets:
+
+"chinalanduse_MODIS_2012.nc" contains four layers of raster data representing land cover for China. The data were derived from MODIS satellite data for the year 2012. The layers give the fraction of each cell that has a specific land cover type: urban (layer 1), cropland (layer 2), grassland (layer 3) and forest (layer 4). 
+
+"ch_adm.*" with polygons for the provinces of China.
+
+
+Q1. Read in the land use data as a SpatRaster get the polygons as a SpatVector (2 points)
+
+
+```{r}
+library(terra)
+china_land_use=rast("chinalanduse_MODIS_2012.nc")
+china_provinces=vect("chn_adm.shp")
+```
+
+
+Q2a. Crop the land use SpatRaster to the same extent as the SpatVector of Chinese provinces (1 point), and set all raster cells outside of China to `NA`
+
+```{r}
+ext(china_provinces)
+ext(china_land_use)
+china_cropped=crop(china_land_use,china_provinces)
+ext(china_cropped)
+restofworld=mask(china_cropped,china_provinces)
+plot(china_cropped)
+```
+
+Q2b. Rename the layers in the SpatRaster so they provide information about what data is in each of the 4 layers (2 points)
+
+```{r}
+names(china_cropped)
+names(china_cropped)=c(
+  "urban",
+  "cropland",
+  "grassland",
+  "forest"
+)
+names(china_cropped)
+```
+
+Q3. Make a figure showing each SpatRaster layer on one of the panels and overlay the polygons of the Chinese provinces. Title each panel with the type of land use it shows. (4 points)
+
+```{r}
+par(mfrow=c(2,2),mar=c(3,3,3,1))
+for(i in 1:nlyr(china_cropped)){
+  plot(
+    china_cropped[[i]],
+    main=gsub("_","",names(china_cropped)[i]),
+    col=terrain.colors(100)
+  )
+  plot(china_provinces,add=TRUE,border="black",lwd=0.6)
+}
+```
+
+Q4a. Use `terra::extract` to find, for each province, the fraction of land in these four classes. [For this question you can assume all the cells have the same size] (3 points)
+
+```{r}
+landuse_extract <- terra::extract(
+  china_cropped,
+  china_provinces,
+  fun = mean,
+  na.rm = TRUE
+)
+names(landuse_extract)
+province_landuse=cbind(
+  china_provinces[,1],
+  landuse_extract[,-1]
+)
+
+```
+
+Q4b. Describe the potential problem with the area assumption made in 4a. How might it affect the calculation in that step? What could we do if we didn't want to make that assumption? (You don't have to do it, just describe in theory) (2 points)
+
+**Answer:**
+#In 4a we assumed that all raster cells had the same area,but this is not an accurate representation of real-world data. If the land use raster is in a geographic coordinate system, the actual area of each grid cell decreases with latitude. Therefore giving too much weight to high-latitude cells and too little weight to low-latitude cells. Instead we could reproject the raster to an equal-area projection and perform an area-weighted projection to then convert fractions to absolute areas before aggregation.
+
+Q4c. Sum up the fractions in the four land cover classes for each province and plot these as a histogram. (2 points) 
+
+```{r}
+province_df=as.data.frame(province_landuse)
+
+province_df$sum_fraction=rowSums(
+  province_df[,c("urban","cropland","grassland","forest")],
+  na.rm=TRUE
+)
+
+hist(
+  province_df$sum_fraction,
+  breaks = 20,
+  main = "Sum of Land-Cover Fractions by Province",
+  xlab = "Sum of Fractions",
+  ylab = "Number of Provinces"
+)
+```
+
+Q5. Add a new variable called "other" to the data.frame created with terra::extract. This variable should represent the fraction of all other land cover classes. Assign it the appropriate values. (2 points)
+
+```{r}
+province_df$other= 1-rowSums(
+  province_df[,c("urban","cropland","grassland","forest")],
+na.rm = TRUE
+)
+
+
+```
+
+
+Q6. Make barplots showing the breakdown of urban, cropland, grassland, forest, and other for each province. The barplots should be "stacked" (a single bar for each province, showing land cover with a color) and "horizontal" (province names on the vertical axis).  
+
+Q6a) Use graphics::barplot, make sure to include a legend.  (4 points)
+
+```{r}
+china_matrix=t(as.matrix(
+  province_df[,c("urban","cropland","grassland","forest","other")]
+))
+cols=c("lightblue","beige","red","forestgreen","grey")
+
+barplot(
+  china_matrix,
+  horiz=TRUE,
+  las=1,
+  col=cols,
+  names.arg=province_df$NAME_1,
+  x_lab="Fraction of Land Cover",
+  y_lab="Land Cover Composition by Province"
+)
+legend(
+  "bottomright",
+  legend = rownames(china_matrix),
+  fill=cols,
+  cex=0.4
+)
+
+
+```
+
+Q6b) Use ggplot. (4 points) 
+
+```{r}
+library(ggplot2)
+library(tidyr)
+
+province_long <- pivot_longer(
+  province_df,
+  cols = c("urban", "cropland", "grassland", "forest", "other"),
+  names_to = "land_cover",
+  values_to = "fraction"
+)
+
+ggplot(province_long,
+  aes(x = fraction, y = NAME_1, fill = land_cover)) +
+  geom_bar(stat = "identity") +
+  labs(
+    title = "Land Cover Composition by Province",
+    x = "Fraction of Land Cover",
+    y = "Province",
+    fill = "Land Cover Type"
+  ) +
+  theme_minimal()
+
+```
+
+
+Q7. Upload your R markdown file, and your knitted output to Canvas (2 points)
+
+
